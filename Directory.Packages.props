@@ -11,6 +11,6 @@
     <PackageVersion Include="AurorisNet.IdentityServer.Directory" Version="1.2.0" />
     <PackageVersion Include="Umbraco.Cms" Version="[$(UmbracoVersion)]" />
     <PackageVersion Include="Umbraco.Cms.DevelopmentMode.Backoffice" Version="[$(UmbracoVersion)]" />
-    <PackageVersion Include="xunit.v3" Version="4.0.3" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 </Project>

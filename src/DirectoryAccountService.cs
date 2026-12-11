@@ -10,6 +10,13 @@ using Umbraco.Cms.Core.Services.OperationStatus;
 
 namespace DirectoryAccounts;
 
+/// <summary>Identifies the website member a host provisioned alongside a new backoffice user.</summary>
+public interface IProvisionedMember
+{
+    /// <summary>Returns the matched member key within the account creation transaction.</summary>
+    Guid GetKey(string username, string email);
+}
+
 /// <summary>Which kind of account the directory dialog works with.</summary>
 public enum DirectoryAccountKind
 {
@@ -111,7 +118,8 @@ public sealed class DirectoryAccountService(
     ICoreScopeProvider scopeProvider,
     IAuditService auditService,
     IOptions<SecuritySettings> security,
-    ILogger<DirectoryAccountService> logger)
+    ILogger<DirectoryAccountService> logger,
+    IProvisionedMember? provisionedMember = null)
 {
     /// <summary>
     /// Searches the directory and reports which of the people found already have an account of the
@@ -169,6 +177,17 @@ public sealed class DirectoryAccountService(
             return UserNotCreated(created.Status, created.Result.Error?.ErrorMessage);
 
         AccountLinks.Link(externalLogins, logger, user.Key, person.Sid, [settings.Value.LoginProvider(DirectoryAccountKind.User)]);
+        if (provisionedMember is not null)
+        {
+            var memberKey = provisionedMember.GetKey(user.Username, user.Email);
+            var providers = LookupProviders(DirectoryAccountKind.Member).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (await FindExistingAsync(DirectoryAccountKind.Member, person.Sid) is { } linked && linked.Key != memberKey
+                || externalLogins.GetExternalLogins(memberKey).Any(login => providers.Contains(login.LoginProvider)
+                    && !string.Equals(login.ProviderKey, person.Sid, StringComparison.OrdinalIgnoreCase)))
+                return Problem(StatusCodes.Status409Conflict, "Conflicting member login",
+                    "The member or Windows identity already has a different sign-in link.");
+            AccountLinks.Link(externalLogins, logger, memberKey, person.Sid, [settings.Value.LoginProvider(DirectoryAccountKind.Member)]);
+        }
         await AuditAsync(performingUserKey, user.Id, "User", person);
         scope.Complete();
         logger.LogInformation("Created backoffice user {Username} for {Account} ({Sid}) from the directory, in groups {Groups}.",

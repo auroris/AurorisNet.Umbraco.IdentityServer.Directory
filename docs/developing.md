@@ -42,7 +42,7 @@ Register replacements before or after `AddAccountDirectory()`:
 
 ## Developing
 
-Requires the .NET 10 SDK (`global.json`) and a sibling `../AurorisNet.IdentityServer` checkout (or `-p:UseIdentityServerSource=false` to use NuGet). Release packs require `-p:UseIdentityServerSource=false`.
+Requires the .NET 10 SDK (`global.json`) and a NuGet feed containing the pinned IdentityServer dependency. To co-edit the sibling IdentityServer checkout, set `UseIdentityServerSource` to `true` in an untracked `Directory.Build.user.props`. Release builds use the pinned package.
 
 ```powershell
 dotnet build -c Release
@@ -51,7 +51,7 @@ dotnet test --project tests/AurorisNet.Umbraco.IdentityServer.Directory.Tests -c
 dotnet pack src/AurorisNet.Umbraco.IdentityServer.Directory.csproj -c Release -o artifacts/packages
 ```
 
-MSBuild properties: `UseIdentityServerSource` (default `true`) and `IdentityServerRoot` (default `../AurorisNet.IdentityServer`).
+MSBuild properties include `UseIdentityServerSource` (default `false`) and `IdentityServerRoot` (default `../AurorisNet.IdentityServer`).
 
 Umbraco API touchpoints to check if a new release fails tests: `ManagementApiControllerBase`, section-access policies, `IUserService.CreateAsync`, `IMemberService.CreateMemberWithIdentity`, `IExternalLoginWithKeyService`, `IAuditService.AddAsync`, and backoffice `collectionAction`/`modal` extensions.
 

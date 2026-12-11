@@ -23,10 +23,8 @@
     <NuGetAuditMode>direct</NuGetAuditMode>
     <!-- The backoffice extension must sit at /App_Plugins/DirectoryAccounts/, not under /_content/<package id>/. -->
     <StaticWebAssetBasePath>/</StaticWebAssetBasePath>
-    <!-- The people lookup builds from the sibling IdentityServer checkout until its package is on nuget.org. Set
-         UseIdentityServerSource to false to use the package instead, as the release workflow does. -->
     <IdentityServerRoot Condition="'$(IdentityServerRoot)' == ''">$(MSBuildThisFileDirectory)..\..\AurorisNet.IdentityServer</IdentityServerRoot>
-    <UseIdentityServerSource Condition="'$(UseIdentityServerSource)' == ''">true</UseIdentityServerSource>
+    <UseIdentityServerSource Condition="'$(UseIdentityServerSource)' == ''">false</UseIdentityServerSource>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

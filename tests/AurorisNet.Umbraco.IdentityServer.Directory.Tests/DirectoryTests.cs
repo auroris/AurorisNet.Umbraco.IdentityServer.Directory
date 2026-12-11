@@ -46,7 +46,7 @@ public sealed class IdentityServerAccountDirectoryTests
         Assert.Null(person.Attributes);
         var request = Assert.Single(server.Requests);
         Assert.Equal(HttpMethod.Get, request.Method);
-        Assert.Equal($"{Authority}/directory/users?query=test%20user&take=20&scope=global&includeDisabled=true", request.RequestUri!.AbsoluteUri);
+        Assert.Equal($"{Authority}/directory/users?query=test%20user&take=20&scope=global&includeDisabled=false", request.RequestUri!.AbsoluteUri);
         Assert.Equal(Key, Assert.Single(request.Headers.GetValues(IdentityServerAccountDirectory.ApiKeyHeader)));
     }
 
@@ -129,6 +129,10 @@ public sealed class IdentityServerAccountDirectoryTests
         var relative = new IdentityServerAccountDirectory(new FakeHttpClientFactory(server),
             Microsoft.Extensions.Options.Options.Create(new AccountDirectorySettings { IdentityServerAuthority = "login/IdentityServer" }));
         Assert.Contains("not an absolute URL", (await Assert.ThrowsAsync<DirectoryUnavailableException>(() => relative.FindAsync("S-1-5-21-10-20-30-1001", Cancellation))).Message);
+        var insecure = new IdentityServerAccountDirectory(new FakeHttpClientFactory(server),
+            Microsoft.Extensions.Options.Options.Create(new AccountDirectorySettings {
+                IdentityServerAuthority = "http://login.example", IdentityServerApiKey = Key }));
+        await Assert.ThrowsAsync<DirectoryUnavailableException>(() => insecure.SearchAsync("test", 20, Cancellation));
         Assert.Empty(server.Requests);
     }
 
@@ -138,6 +142,7 @@ public sealed class IdentityServerAccountDirectoryTests
     {
         using var withKey = Assert.IsType<HttpClientHandler>(IdentityServerAccountDirectory.CreateHandler(new AccountDirectorySettings { IdentityServerApiKey = Key }));
         Assert.False(withKey.UseDefaultCredentials);
+        Assert.False(withKey.AllowAutoRedirect);
         Assert.Null(withKey.ServerCertificateCustomValidationCallback);
         using var withoutKey = Assert.IsType<HttpClientHandler>(IdentityServerAccountDirectory.CreateHandler(new AccountDirectorySettings { IdentityServerAcceptAnyServerCertificate = true }));
         Assert.True(withoutKey.UseDefaultCredentials);

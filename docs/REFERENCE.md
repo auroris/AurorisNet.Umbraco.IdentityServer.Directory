@@ -40,11 +40,10 @@ The site sends two kinds of request to `Directory:IdentityServerAuthority`, each
 
 | Request | Expected answer |
 |---|---|
-| `GET {authority}/directory/users?query=test%20user&take=20&scope=global&includeDisabled=true` | 200 with a JSON array of people in camelCase, with the fields of `DirectoryUser`: `sid`, `guid`, `accountName`, `userName`, `displayName`, `email`, `title`, `department`, `enabled` and others. |
+| `GET {authority}/directory/users?query=test%20user&take=20&scope=global&includeDisabled=false` | 200 with a JSON array of people in camelCase, with the fields of `DirectoryUser`: `sid`, `guid`, `accountName`, `userName`, `displayName`, `email`, `title`, `department`, `enabled` and others. |
 | `GET {authority}/directory/users/S-1-5-21-...` | 200 with one person and their `groups`, or 404 when nobody has the SID. |
 
-The search asks for disabled people as well, which lifts the server's own listing rules, and
-the site then keeps the enabled people. The site reads the answers as follows:
+The server filters out disabled accounts before applying the result limit. The site reads the answers as follows:
 
 | Answer | Result |
 |---|---|
@@ -55,8 +54,9 @@ the site then keeps the enabled people. The site reads the answers as follows:
 | 404 on a search | An unreachable directory: the server has no directory API |
 | Any other status, an unreachable server, a timeout or an unreadable body | An unreachable directory |
 
-An empty or relative `IdentityServerAuthority` is reported as an unreachable directory at
-the first search.
+The directory API key requires HTTPS. The client sends requests directly to the configured authority and does not follow redirects. An empty or relative authority is reported at the first search.
+
+`IdentityServer:Name`, `Authority`, `DirectoryApiKey` and `AcceptAnyServerCertificate` supply defaults for the directory source and its login schemes. Explicit `Directory` settings take precedence.
 
 ## Local accounts
 

@@ -39,7 +39,22 @@ public static class AccountDirectoryExtensions
             return builder;
 
         builder.Services.AddOptions<DirectoryOptions>().BindConfiguration(DirectoryOptions.SectionName);
-        builder.Services.AddOptions<AccountDirectorySettings>().BindConfiguration(AccountDirectorySettings.SectionName);
+        builder.Services.AddOptions<AccountDirectorySettings>()
+            .Configure<Microsoft.Extensions.Configuration.IConfiguration>((directory, configuration) =>
+            {
+                var identity = configuration.GetSection("IdentityServer");
+                var suffix = new string((identity["Name"] ?? "").Where(char.IsLetterOrDigit).ToArray());
+                if (suffix.Length > 0)
+                {
+                    directory.BackOfficeLoginProvider = Umbraco.Cms.Core.Constants.Security.BackOfficeExternalAuthenticationTypePrefix + suffix;
+                    directory.MemberLoginProvider = Umbraco.Cms.Core.Constants.Security.MemberExternalAuthenticationTypePrefix + suffix;
+                }
+                directory.IdentityServerAuthority = identity["Authority"] ?? directory.IdentityServerAuthority;
+                directory.IdentityServerApiKey = identity["DirectoryApiKey"] ?? directory.IdentityServerApiKey;
+                if (bool.TryParse(identity["AcceptAnyServerCertificate"], out var accept))
+                    directory.IdentityServerAcceptAnyServerCertificate = accept;
+            })
+            .BindConfiguration(AccountDirectorySettings.SectionName);
         builder.Services.TryAddSingleton<IDirectoryLookup>(services =>
         {
             if (!OperatingSystem.IsWindows())
@@ -50,7 +65,7 @@ public static class AccountDirectoryExtensions
             .ConfigurePrimaryHttpMessageHandler(services =>
                 IdentityServerAccountDirectory.CreateHandler(services.GetRequiredService<IOptions<AccountDirectorySettings>>().Value));
         builder.Services.TryAddSingleton<IAccountDirectory>(CreateDirectory);
-        builder.Services.TryAddSingleton<IRetiredAccountPolicy, NoRetiredAccounts>();
+        builder.Services.TryAddSingleton<IRetiredAccountPolicy, RetiredDirectoryAccounts>();
         builder.Services.TryAddSingleton<ISignInLinkPolicy, DefaultSignInLinkPolicy>();
         builder.Services.AddScoped<DirectoryAccountService>();
         builder.AddNotificationHandler<UmbracoApplicationStartedNotification, AccountDirectoryStartupLog>();

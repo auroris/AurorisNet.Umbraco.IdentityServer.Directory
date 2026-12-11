@@ -104,12 +104,12 @@ public sealed class SettingsTests
             AccountDirectorySource.LocalAccounts, new AccountDirectorySettings { UseLocalAccounts = true }, new DirectoryOptions()));
     }
 
-    /// <summary>The default seams know no retired accounts and no earlier sign in.</summary>
+    /// <summary>The default policy recognizes retired directory names.</summary>
     [Fact]
-    public void The_default_seams_know_no_retired_accounts_and_no_earlier_sign_in()
+    public void The_default_policy_recognizes_retired_directory_names()
     {
-        var retirement = new NoRetiredAccounts();
-        Assert.False(retirement.IsRetired(new User(new Umbraco.Cms.Core.Configuration.Models.GlobalSettings(), "Someone", "someone@example.invalid", "S-1-5-21-1-2-3-1001", "unused")));
+        var retirement = new RetiredDirectoryAccounts();
+        Assert.True(retirement.IsRetired(new User(new Umbraco.Cms.Core.Configuration.Models.GlobalSettings(), "Someone", "someone@example.invalid", "S-1-5-21-1-2-3-1001", "unused")));
         Assert.Contains("Users", retirement.RestoreAdvice(DirectoryAccountKind.User));
         Assert.Contains("Members", retirement.RestoreAdvice(DirectoryAccountKind.Member));
 

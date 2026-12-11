@@ -40,23 +40,19 @@ public sealed class IdentityServerAccountDirectory(IHttpClientFactory httpClient
     /// </summary>
     public static HttpMessageHandler CreateHandler(AccountDirectorySettings settings)
     {
-        var handler = new HttpClientHandler { UseDefaultCredentials = string.IsNullOrWhiteSpace(settings.IdentityServerApiKey) };
+        var handler = new HttpClientHandler { AllowAutoRedirect = false, UseDefaultCredentials = string.IsNullOrWhiteSpace(settings.IdentityServerApiKey) };
         if (settings.IdentityServerAcceptAnyServerCertificate)
             handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
         return handler;
     }
 
-    /// <remarks>
-    /// Without <c>includeDisabled</c> the server applies its listing rules, such as a telephone
-    /// directory's, which hide accounts an administrator may well need, so they are lifted and
-    /// disabled accounts are dropped here instead.
-    /// </remarks>
+    /// <inheritdoc />
     public async Task<IReadOnlyList<DirectoryUser>> SearchAsync(string query, int take, CancellationToken cancellationToken = default)
     {
         AccountDirectoryRules.SearchTerms(query);
         var path = "directory/users?query=" + Uri.EscapeDataString(query)
             + "&take=" + Math.Clamp(take, 1, IAccountDirectory.MaxTake)
-            + "&scope=global&includeDisabled=true";
+            + "&scope=global&includeDisabled=false";
         var people = await GetAsync<List<DirectoryUser>>(path, notFoundIsEmpty: false, cancellationToken);
         return people?.Where(person => person.Enabled).ToList() ?? [];
     }
@@ -139,6 +135,8 @@ public sealed class IdentityServerAccountDirectory(IHttpClientFactory httpClient
             throw Unavailable("Directory:Source is IdentityServer, but Directory:IdentityServerAuthority is empty. Set it to the identity server's address.");
         if (!Uri.TryCreate(authority.EndsWith('/') ? authority : authority + "/", UriKind.Absolute, out var address))
             throw Unavailable($"Directory:IdentityServerAuthority is not an absolute URL: {authority}");
+        if (HasApiKey && address.Scheme != Uri.UriSchemeHttps)
+            throw Unavailable("Directory:IdentityServerAuthority must use HTTPS when a directory API key is configured.");
         return address;
     }
 

@@ -35,7 +35,7 @@ The server re-reads the person from the directory by SID inside one Umbraco scop
 
 Register replacements before or after `AddAccountDirectory()`:
 
-- `IRetiredAccountPolicy` — detect retired accounts and customize restore advice (default: `NoRetiredAccounts`).
+- `IRetiredAccountPolicy` — detect retired accounts and customize restore advice (default: `RetiredDirectoryAccounts`).
 - `ISignInLinkPolicy` — add legacy login providers or enable name-based claiming on first sign-in (default: `DefaultSignInLinkPolicy`).
 - `IAccountDirectory` — replace directory search entirely.
 - `IDirectoryLookup` — replace Active Directory lookup (default: `ActiveDirectoryLookup`).

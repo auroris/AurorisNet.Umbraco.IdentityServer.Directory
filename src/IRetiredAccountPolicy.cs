@@ -6,7 +6,7 @@ namespace DirectoryAccounts;
 /// How the site retires accounts, for a site that keeps a deleted account as a disabled record
 /// instead of removing it, so its name stays on everything it authored. The dialog then reports a
 /// person whose SID a retired account still holds, with what to do, instead of creating a second
-/// account for them. Register an implementation to replace <see cref="NoRetiredAccounts"/>.
+/// account for them. Register an implementation to replace <see cref="RetiredDirectoryAccounts"/>.
 /// </summary>
 /// <remarks>
 /// A retired account is found in two ways: linked to the person's SID under one of the login
@@ -25,6 +25,19 @@ public interface IRetiredAccountPolicy
     /// </summary>
     /// <param name="kind">The kind of account the administrator tried to create.</param>
     string RestoreAdvice(DirectoryAccountKind kind);
+}
+
+/// <summary>Recognizes the usernames reserved for a retired directory account.</summary>
+public sealed class RetiredDirectoryAccounts : IRetiredAccountPolicy
+{
+    /// <inheritdoc />
+    public bool IsRetired(IMembershipUser account) => AccountDirectoryRules.IsSid(account.Username)
+        || account.Username.StartsWith("retired-", StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public string RestoreAdvice(DirectoryAccountKind kind) => kind == DirectoryAccountKind.User
+        ? "Restore the username and email and enable that user in Users."
+        : "Restore the username and email and enable that member in Members.";
 }
 
 /// <summary>

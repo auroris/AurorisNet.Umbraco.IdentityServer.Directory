@@ -151,7 +151,7 @@ export default class DirectoryAccountsModalElement extends UmbModalBaseElement {
             // The allowed types carry no alias, which is what the server takes.
             const batch = await this.#request(`member-type/batch?${ids.map((id) => `id=${encodeURIComponent(id)}`).join("&")}`);
             this._memberTypes = sortByName((batch?.items ?? []).map((type) => ({ alias: type.alias, name: type.name })));
-            this._memberType = this._memberTypes.length === 1 ? this._memberTypes[0].alias : "";
+            this._memberType = this.#defaultMemberType;
         } catch (error) {
             this._optionsError = `The ${this.#kind === "user" ? "user groups" : "member types and groups"} could not be loaded. ${error.message}`;
         }
@@ -193,9 +193,18 @@ export default class DirectoryAccountsModalElement extends UmbModalBaseElement {
         }
     }
 
+    get #defaultMemberType() {
+        return this._memberTypes.length === 1 ? this._memberTypes[0].alias : "";
+    }
+
     // The chosen person stays chosen while the search changes, with the account the search said
     // they had; the server checks again when the account is created.
     #choose(person) {
+        if (this._createState === "waiting") return;
+        if (this._selected?.sid !== person?.sid) {
+            this._groups = new Set();
+            this._memberType = this.#defaultMemberType;
+        }
         this._selected = person;
         this._selectedAccount = person ? this._existing[person.sid] : undefined;
         this._createState = undefined;
@@ -231,7 +240,7 @@ export default class DirectoryAccountsModalElement extends UmbModalBaseElement {
     render() {
         return html`
             <umb-body-layout headline=${this.#words.headline}>
-                <uui-box headline="Find the person">
+                <uui-box headline="Find the person" ?inert=${this._createState === "waiting"}>
                     <uui-input
                         id="search"
                         type="search"
@@ -331,6 +340,7 @@ export default class DirectoryAccountsModalElement extends UmbModalBaseElement {
                     ${repeat(this._userGroups, (group) => group.id, (group) => html`
                         <uui-checkbox
                             label=${group.name}
+                            ?disabled=${this._createState === "waiting"}
                             .checked=${this._groups.has(group.id)}
                             @change=${(event) => this.#toggleGroup(group.id, event.target.checked)}></uui-checkbox>`)}
                 </div>
@@ -344,6 +354,7 @@ export default class DirectoryAccountsModalElement extends UmbModalBaseElement {
                 <uui-box headline="Member type">
                     <uui-select
                         label="Member type"
+                        ?disabled=${this._createState === "waiting"}
                         placeholder="Choose a member type"
                         .options=${this._memberTypes.map((type) => ({ name: type.name, value: type.alias, selected: type.alias === this._memberType }))}
                         @change=${(event) => { this._memberType = event.target.value; }}></uui-select>
@@ -356,6 +367,7 @@ export default class DirectoryAccountsModalElement extends UmbModalBaseElement {
                             ${repeat(this._memberGroups, (group) => group.id, (group) => html`
                                 <uui-checkbox
                                     label=${group.name}
+                                    ?disabled=${this._createState === "waiting"}
                                     .checked=${this._groups.has(group.name)}
                                     @change=${(event) => this.#toggleGroup(group.name, event.target.checked)}></uui-checkbox>`)}
                         </div>`}

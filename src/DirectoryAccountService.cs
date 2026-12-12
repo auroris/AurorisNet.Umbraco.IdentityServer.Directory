@@ -10,11 +10,11 @@ using Umbraco.Cms.Core.Services.OperationStatus;
 
 namespace DirectoryAccounts;
 
-/// <summary>Identifies the website member a host provisioned alongside a new backoffice user.</summary>
-public interface IProvisionedMember
+/// <summary>Provisions the website member for a new backoffice user in the same transaction.</summary>
+public interface IBackOfficeMemberProvisioner
 {
     /// <summary>Returns the matched member key within the account creation transaction.</summary>
-    Guid GetKey(string username, string email);
+    Task<Guid> EnsureAsync(string username, string email, string? name);
 }
 
 /// <summary>Which kind of account the directory dialog works with.</summary>
@@ -119,7 +119,7 @@ public sealed class DirectoryAccountService(
     IAuditService auditService,
     IOptions<SecuritySettings> security,
     ILogger<DirectoryAccountService> logger,
-    IProvisionedMember? provisionedMember = null)
+    IBackOfficeMemberProvisioner? memberProvisioner = null)
 {
     /// <summary>
     /// Searches the directory and reports which of the people found already have an account of the
@@ -177,9 +177,9 @@ public sealed class DirectoryAccountService(
             return UserNotCreated(created.Status, created.Result.Error?.ErrorMessage);
 
         AccountLinks.Link(externalLogins, logger, user.Key, person.Sid, [settings.Value.LoginProvider(DirectoryAccountKind.User)]);
-        if (provisionedMember is not null)
+        if (memberProvisioner is not null)
         {
-            var memberKey = provisionedMember.GetKey(user.Username, user.Email);
+            var memberKey = await memberProvisioner.EnsureAsync(user.Username, user.Email, user.Name);
             var providers = LookupProviders(DirectoryAccountKind.Member).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (await FindExistingAsync(DirectoryAccountKind.Member, person.Sid) is { } linked && linked.Key != memberKey
                 || externalLogins.GetExternalLogins(memberKey).Any(login => providers.Contains(login.LoginProvider)

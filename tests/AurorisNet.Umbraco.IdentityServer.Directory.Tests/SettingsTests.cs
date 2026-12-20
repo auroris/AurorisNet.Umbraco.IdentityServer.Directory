@@ -213,6 +213,7 @@ public sealed class SettingsTests
     [InlineData("S-1-5-21-10-20-30-1001 ", false)]
     [InlineData("S-1-5-21-10-20-30-1001\n", false)]
     [InlineData("S-1-5-21-10-20-30-\u0661\u0660\u0660\u0661", false)]
+    [InlineData("\u017F-1-5-21-10-20-30-1001", false)]
     public void Only_a_SID_identifies_a_person(string? value, bool isSid)
     {
         Assert.Equal(isSid, AccountDirectoryRules.IsSid(value));

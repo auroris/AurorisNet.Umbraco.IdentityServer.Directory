@@ -10,6 +10,10 @@ using Umbraco.Cms.Core.Services;
 
 namespace DirectoryAccounts.Tests;
 
+/// <summary>Sites run one at a time, because Umbraco keeps static state.</summary>
+[CollectionDefinition(nameof(SiteCollection), DisableParallelization = true)]
+public sealed class SiteCollection;
+
 /// <summary>
 /// One real site for the whole class: the package arrives through composer discovery, the
 /// <c>Directory</c> section chooses Active Directory, and a fake people lookup stands in for the
@@ -39,6 +43,11 @@ public sealed class SiteFixture : IAsyncLifetime
             FakeDirectoryLookup.Person(SiteTests.RetiredSid, "Retired.Person", "Retired Person"),
             FakeDirectoryLookup.Person(SiteTests.EarlierSid, "Earlier.Person", "Earlier Person"),
             FakeDirectoryLookup.Person(SiteTests.TakenSid, "Taken.Name", "Taken Name"),
+            FakeDirectoryLookup.Person(SiteTests.GroupSid, "Group.Target", "Group Target"),
+            FakeDirectoryLookup.Person(SiteTests.SectionSid, "Section.Target", "Section Target"),
+            FakeDirectoryLookup.Person(SiteTests.MailboxSid, "Shared.Mailbox", "Shared Mailbox", SiteTests.MailboxEmail),
+            FakeDirectoryLookup.Person(SiteTests.OwnSid, "Own.Account", "Own Account"),
+            FakeDirectoryLookup.Person(SiteTests.RetiredMemberSid, "Retired.Member", "Retired Member"),
             FakeDirectoryLookup.Person(FakeDirectoryLookup.OutageSid, "Outage.Person", "Outage Person"),
         ]);
         site = await TestSite.StartAsync(root, new Dictionary<string, string?>
@@ -68,6 +77,7 @@ public sealed class SiteFixture : IAsyncLifetime
 }
 
 /// <summary>The management API behind the "Add from directory" dialog, on a real site.</summary>
+[Collection(nameof(SiteCollection))]
 public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
 {
     internal const string UserSid = "S-1-5-21-10-20-30-1001";
@@ -76,6 +86,12 @@ public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
     internal const string RetiredSid = "S-1-5-21-10-20-30-1004";
     internal const string EarlierSid = "S-1-5-21-10-20-30-1005";
     internal const string TakenSid = "S-1-5-21-10-20-30-1006";
+    internal const string GroupSid = "S-1-5-21-10-20-30-1007";
+    internal const string SectionSid = "S-1-5-21-10-20-30-1008";
+    internal const string MailboxSid = "S-1-5-21-10-20-30-1009";
+    internal const string OwnSid = "S-1-5-21-10-20-30-1010";
+    internal const string RetiredMemberSid = "S-1-5-21-10-20-30-1011";
+    internal const string MailboxEmail = "shared.mailbox@example.invalid";
     private const string Api = "/umbraco/management/api/v1/directory";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -201,6 +217,14 @@ public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
             new { sid = MemberSid, memberGroupNames = Array.Empty<string>() }), HttpStatusCode.Conflict)).Title);
         // A member is not a user: the user search still offers the person.
         Assert.Empty((await SearchAsync(administrator, "users", "member person")).Existing);
+
+        // A disabled member is reported as such, with what to do.
+        member.IsApproved = false;
+        members.Save(member);
+        Assert.Equal("disabled", (await SearchAsync(administrator, "members", "member person")).Existing[MemberSid].State);
+        var disabled = await ProblemAsync(await PostAsync(administrator, "members",
+            new { sid = MemberSid, memberGroupNames = Array.Empty<string>() }), HttpStatusCode.Conflict);
+        Assert.Contains("enable it in Members", disabled.Detail);
     }
 
     /// <summary>Existing accounts are found by SID under previous providers and when retired.</summary>
@@ -229,6 +253,17 @@ public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
             new { sid = RetiredSid, userGroupKeys = new[] { Constants.Security.EditorGroupKey } }), HttpStatusCode.Conflict);
         Assert.Equal("Retired account", problem.Title);
         Assert.EndsWith(TestRetirementPolicy.Advice, problem.Detail);
+
+        // A retired member is found by the SID it was renamed to as well.
+        Site.Services.GetRequiredService<IMemberService>().CreateMemberWithIdentity(
+            RetiredMemberSid, "retired.member@example.invalid", "Retired Member", AccountDirectorySettings.DefaultMemberTypeAlias, isApproved: false);
+        Assert.Equal("retired", (await SearchAsync(administrator, "members", "retired member")).Existing[RetiredMemberSid].State);
+        var member = await ProblemAsync(await PostAsync(administrator, "members",
+            new { sid = RetiredMemberSid, memberGroupNames = Array.Empty<string>() }), HttpStatusCode.Conflict);
+        Assert.Equal("Retired account", member.Title);
+        Assert.EndsWith(TestRetirementPolicy.Advice, member.Detail);
+        // The user search does not take a member for a user.
+        Assert.Empty((await SearchAsync(administrator, "users", "retired member")).Existing);
     }
 
     /// <summary>A name another account holds is a conflict.</summary>
@@ -249,6 +284,58 @@ public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
         Site.Services.GetRequiredService<IExternalLoginWithKeyService>().Save(handMade.Key, [new ExternalLogin(SiteFixture.UserProvider, "S-1-5-21-10-20-30-9999")]);
         Assert.Contains("linked to another Windows identity", (await ProblemAsync(await PostAsync(administrator, "users",
             new { sid = TakenSid, userGroupKeys = new[] { Constants.Security.EditorGroupKey } }), HttpStatusCode.Conflict)).Detail);
+    }
+
+    /// <summary>An email address another account holds is a conflict.</summary>
+    [Fact]
+    public async Task An_email_address_another_account_holds_is_a_conflict()
+    {
+        using var administrator = await Site.SignInAsAdministratorAsync();
+        var users = Site.Services.GetRequiredService<IUserService>();
+        var members = Site.Services.GetRequiredService<IMemberService>();
+
+        // A user under another name has the person's email address, which Umbraco would refuse to duplicate.
+        await Site.CreateEditorAsync("mailbox.owner", MailboxEmail, "Mailbox Owner", "Local-test-only-Mailbox74!");
+        var user = await ProblemAsync(await PostAsync(administrator, "users",
+            new { sid = MailboxSid, userGroupKeys = new[] { Constants.Security.EditorGroupKey } }), HttpStatusCode.Conflict);
+        Assert.Equal("Email address taken", user.Title);
+        Assert.Contains($"The email address {MailboxEmail} belongs to the user Mailbox Owner", user.Detail);
+        Assert.Null(users.GetByUsername("shared.mailbox"));
+
+        // Members are checked against members only, by email address and by username.
+        var holder = members.CreateMemberWithIdentity("mailbox.member", MailboxEmail, "Mailbox Member", AccountDirectorySettings.DefaultMemberTypeAlias, isApproved: true);
+        var member = await ProblemAsync(await PostAsync(administrator, "members",
+            new { sid = MailboxSid, memberGroupNames = Array.Empty<string>() }), HttpStatusCode.Conflict);
+        Assert.Equal("Email address taken", member.Title);
+        Assert.Contains($"The email address {MailboxEmail} belongs to the member Mailbox Member", member.Detail);
+        Assert.Null(members.GetByUsername("shared.mailbox"));
+
+        members.CreateMemberWithIdentity("shared.mailbox", "another.mailbox@example.invalid", "Name Holder", AccountDirectorySettings.DefaultMemberTypeAlias, isApproved: true);
+        var named = await ProblemAsync(await PostAsync(administrator, "members",
+            new { sid = MailboxSid, memberGroupNames = Array.Empty<string>() }), HttpStatusCode.Conflict);
+        Assert.Equal("Username taken", named.Title);
+        Assert.Contains("The username shared.mailbox belongs to the member Name Holder", named.Detail);
+        Assert.Empty(Site.Logins(holder.Key));
+        Assert.Empty(Site.Services.GetRequiredService<IExternalLoginWithKeyService>().Find(SiteFixture.MemberProvider, MailboxSid));
+    }
+
+    /// <summary>An account linked to the same identity elsewhere is the persons own.</summary>
+    [Fact]
+    public async Task An_account_linked_to_the_same_identity_elsewhere_is_the_persons_own()
+    {
+        using var administrator = await Site.SignInAsAdministratorAsync();
+        // Linked to the person's SID under a provider that neither the settings nor the sign-in policy names.
+        var own = await Site.CreateEditorAsync("own.account", "own.account@example.invalid", "Own Account", "Local-test-only-Own75!");
+        Site.Services.GetRequiredService<IExternalLoginWithKeyService>().Save(own.Key, [new ExternalLogin("Umbraco.Elsewhere", OwnSid)]);
+
+        // The search looks under the known providers only, so it still offers the person.
+        Assert.Empty((await SearchAsync(administrator, "users", "own account")).Existing);
+        // Creating finds the account by its name and sees whose it is, instead of calling the name taken.
+        var problem = await ProblemAsync(await PostAsync(administrator, "users",
+            new { sid = OwnSid, userGroupKeys = new[] { Constants.Security.EditorGroupKey } }), HttpStatusCode.Conflict);
+        Assert.Equal("Already has an account", problem.Title);
+        Assert.Contains("own.account", problem.Detail);
+        Assert.Equal([("Umbraco.Elsewhere", OwnSid)], Site.Logins(own.Key));
     }
 
     /// <summary>Requests are checked before anything is created.</summary>
@@ -307,8 +394,17 @@ public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
     {
         const string password = "Local-test-only-Directory91!";
         using (var anonymous = Site.CreateClient())
-        using (var response = await anonymous.GetAsync($"{Api}/users/search?query=test", Cancellation))
-            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        {
+            foreach (var path in new[] { $"{Api}/users/search?query=test", $"{Api}/members/search?query=test" })
+            {
+                using var response = await anonymous.GetAsync(path, Cancellation);
+                Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            }
+            using (var response = await PostAsync(anonymous, "users", new { sid = UserSid, userGroupKeys = new[] { Constants.Security.EditorGroupKey } }))
+                Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            using (var response = await PostAsync(anonymous, "members", new { sid = MemberSid, memberGroupNames = Array.Empty<string>() }))
+                Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
 
         // Editors have the Content and Media sections, but neither Users nor Members.
         await Site.CreateEditorAsync("directory.editor", "directory.editor@example.invalid", "Directory Editor", password);
@@ -322,6 +418,81 @@ public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using (var response = await PostAsync(session, "members", new { sid = MemberSid, memberGroupNames = Array.Empty<string>() }))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    /// <summary>Section access is checked per kind.</summary>
+    [Fact]
+    public async Task Section_access_is_checked_per_kind()
+    {
+        const string password = "Local-test-only-Sections92!";
+        var usersOnly = await Site.CreateUserGroupAsync("directoryUsersOnly", "Directory users only", Constants.Applications.Users);
+        var membersOnly = await Site.CreateUserGroupAsync("directoryMembersOnly", "Directory members only", Constants.Applications.Members);
+        await Site.CreateUserAsync("users.only", "users.only@example.invalid", "Users Only", password, Constants.Security.EditorGroupKey, usersOnly.Key);
+        await Site.CreateUserAsync("members.only", "members.only@example.invalid", "Members Only", password, Constants.Security.EditorGroupKey, membersOnly.Key);
+
+        // The Users section opens the user endpoints and not the member endpoints.
+        using (var session = await Site.SignInAsync("users.only", password))
+        {
+            Assert.Equal(SectionSid, Assert.Single((await SearchAsync(session, "users", "section target")).Results).Sid);
+            using (var response = await session.GetAsync($"{Api}/members/search?query=section", Cancellation))
+                Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            using (var response = await PostAsync(session, "members", new { sid = SectionSid, memberGroupNames = Array.Empty<string>() }))
+                Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+        Assert.Null(Site.Services.GetRequiredService<IMemberService>().GetByUsername("section.target"));
+
+        // The Members section opens the member endpoints and not the user endpoints, even for a group the caller is in.
+        using (var session = await Site.SignInAsync("members.only", password))
+        {
+            using (var response = await session.GetAsync($"{Api}/users/search?query=section", Cancellation))
+                Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            using (var response = await PostAsync(session, "users", new { sid = SectionSid, userGroupKeys = new[] { Constants.Security.EditorGroupKey } }))
+                Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Null(Site.Services.GetRequiredService<IUserService>().GetByUsername("section.target"));
+
+            Assert.Equal(SectionSid, Assert.Single((await SearchAsync(session, "members", "section target")).Results).Sid);
+            var created = await ReadAsync<CreatedAccount>(await PostAsync(session, "members",
+                new { sid = SectionSid, memberGroupNames = Array.Empty<string>() }), HttpStatusCode.Created);
+            Assert.Equal([(SiteFixture.MemberProvider, SectionSid)], Site.Logins(created.Key));
+        }
+    }
+
+    /// <summary>A user may only give groups they belong to.</summary>
+    [Fact]
+    public async Task A_user_may_only_give_groups_they_belong_to()
+    {
+        const string password = "Local-test-only-Managers93!";
+        var managers = await Site.CreateUserGroupAsync("directoryUserManagers", "Directory user managers", Constants.Applications.Users);
+        var manager = await Site.CreateUserAsync("user.manager", "user.manager@example.invalid", "User Manager", password, Constants.Security.EditorGroupKey, managers.Key);
+        using var session = await Site.SignInAsync("user.manager", password);
+        var users = Site.Services.GetRequiredService<IUserService>();
+        var externalLogins = Site.Services.GetRequiredService<IExternalLoginWithKeyService>();
+        Assert.Equal(GroupSid, Assert.Single((await SearchAsync(session, "users", "group target")).Results).Sid);
+
+        // The Users section alone does not let someone hand out a group they are not in, alone or beside one of their own.
+        Guid[][] notTheirs =
+        [
+            [Constants.Security.AdminGroupKey],
+            [managers.Key, Constants.Security.AdminGroupKey],
+            [Constants.Security.SensitiveDataGroupKey],
+        ];
+        foreach (var userGroupKeys in notTheirs)
+        {
+            var refused = await ProblemAsync(await PostAsync(session, "users", new { sid = GroupSid, userGroupKeys }), HttpStatusCode.Forbidden);
+            Assert.Equal("Not allowed", refused.Title);
+            Assert.Null(users.GetByUsername("group.target"));
+            Assert.Empty(externalLogins.Find(SiteFixture.UserProvider, GroupSid));
+        }
+
+        // The groups they are in themselves they may give, and the audit log names them.
+        var created = await ReadAsync<CreatedAccount>(await PostAsync(session, "users",
+            new { sid = GroupSid, userGroupKeys = new[] { managers.Key, Constants.Security.EditorGroupKey } }), HttpStatusCode.Created);
+        var user = (await users.GetAsync(created.Key))!;
+        Assert.Equal(new[] { managers.Key, Constants.Security.EditorGroupKey }.Order(), user.Groups.Select(group => group.Key).Order());
+        Assert.Equal([(SiteFixture.UserProvider, GroupSid)], Site.Logins(created.Key));
+        using var scope = Site.Services.CreateScope();
+        var audit = await scope.ServiceProvider.GetRequiredService<IAuditService>().GetItemsByEntityAsync(user.Id, 0, 20);
+        Assert.Contains(audit.Items, item => item.AuditType == AuditType.New && item.UserId == manager.Id && item.Comment!.Contains(GroupSid));
     }
 
     private static Task<HttpResponseMessage> PostAsync(HttpClient client, string kind, object body)

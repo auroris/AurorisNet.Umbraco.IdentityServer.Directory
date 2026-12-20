@@ -89,6 +89,74 @@ public sealed class SettingsTests
         Assert.Equal(("LDAP://OU=People,DC=example,DC=invalid", 40), (lookup.UserRootGlobal, lookup.MaxTake));
     }
 
+    /// <summary>The IdentityServer section supplies defaults that Directory settings override.</summary>
+    [Fact]
+    public void The_IdentityServer_section_supplies_defaults_that_Directory_settings_override()
+    {
+        // A site that signs in through an identity server has already said where it is and what its schemes are called.
+        using var fromIdentityServer = Compose(new()
+        {
+            ["IdentityServer:Name"] = "Test Server!",
+            ["IdentityServer:Authority"] = Authority,
+            ["IdentityServer:DirectoryApiKey"] = "identity-server-key",
+            ["IdentityServer:AcceptAnyServerCertificate"] = "true",
+        });
+        var settings = fromIdentityServer.GetRequiredService<IOptions<AccountDirectorySettings>>().Value;
+        Assert.Equal(("Umbraco.TestServer", "UmbracoMembers.TestServer"),
+            (settings.LoginProvider(DirectoryAccountKind.User), settings.LoginProvider(DirectoryAccountKind.Member)));
+        Assert.Equal((Authority, "identity-server-key", true),
+            (settings.IdentityServerAuthority, settings.IdentityServerApiKey, settings.IdentityServerAcceptAnyServerCertificate));
+        // The authority alone makes the server's directory API the source.
+        Assert.IsType<IdentityServerAccountDirectory>(fromIdentityServer.GetRequiredService<IAccountDirectory>());
+
+        // What the Directory section says itself wins, setting by setting.
+        using var overridden = Compose(new()
+        {
+            ["IdentityServer:Name"] = "Test Server!",
+            ["IdentityServer:Authority"] = Authority,
+            ["IdentityServer:DirectoryApiKey"] = "identity-server-key",
+            ["IdentityServer:AcceptAnyServerCertificate"] = "true",
+            ["Directory:BackOfficeLoginProvider"] = "Umbraco.Domain",
+            ["Directory:IdentityServerAuthority"] = "https://directory.example.invalid",
+            ["Directory:IdentityServerApiKey"] = "directory-key",
+            ["Directory:IdentityServerAcceptAnyServerCertificate"] = "false",
+        });
+        settings = overridden.GetRequiredService<IOptions<AccountDirectorySettings>>().Value;
+        Assert.Equal(("Umbraco.Domain", "UmbracoMembers.TestServer"),
+            (settings.LoginProvider(DirectoryAccountKind.User), settings.LoginProvider(DirectoryAccountKind.Member)));
+        Assert.Equal(("https://directory.example.invalid", "directory-key", false),
+            (settings.IdentityServerAuthority, settings.IdentityServerApiKey, settings.IdentityServerAcceptAnyServerCertificate));
+
+        // A name without a letter or digit names no scheme, so the package's own defaults stand.
+        using var unnamed = Compose(new() { ["IdentityServer:Name"] = " - " });
+        settings = unnamed.GetRequiredService<IOptions<AccountDirectorySettings>>().Value;
+        Assert.Equal((AccountDirectorySettings.DefaultBackOfficeLoginProvider, AccountDirectorySettings.DefaultMemberLoginProvider),
+            (settings.LoginProvider(DirectoryAccountKind.User), settings.LoginProvider(DirectoryAccountKind.Member)));
+        Assert.Equal(((string?)null, (string?)null, false),
+            (settings.IdentityServerAuthority, settings.IdentityServerApiKey, settings.IdentityServerAcceptAnyServerCertificate));
+    }
+
+    /// <summary>A sites own registrations replace the defaults and a second call adds nothing.</summary>
+    [Fact]
+    public void A_sites_own_registrations_replace_the_defaults_and_a_second_call_adds_nothing()
+    {
+        var builder = new BareBuilder(new ConfigurationBuilder().Build());
+        var lookup = new FakeDirectoryLookup();
+        // One replacement registered before the package and one after it.
+        builder.Services.AddSingleton<IDirectoryLookup>(lookup);
+        builder.AddAccountDirectory();
+        var registrations = builder.Services.Count;
+        builder.AddAccountDirectory();
+        Assert.Equal(registrations, builder.Services.Count);
+        builder.Services.AddSingleton<IRetiredAccountPolicy, NoRetiredAccounts>();
+
+        using var provider = builder.Services.BuildServiceProvider();
+        Assert.Same(lookup, provider.GetRequiredService<IDirectoryLookup>());
+        Assert.IsType<NoRetiredAccounts>(provider.GetRequiredService<IRetiredAccountPolicy>());
+        // What the site left alone is the package's.
+        Assert.IsType<DefaultSignInLinkPolicy>(provider.GetRequiredService<ISignInLinkPolicy>());
+    }
+
     /// <summary>The startup description names the source without the key.</summary>
     [Fact]
     public void The_startup_description_names_the_source_without_the_key()
@@ -133,10 +201,18 @@ public sealed class SettingsTests
     [Theory]
     [InlineData("S-1-5-21-1004336348-1177238915-682003330-1001", true)]
     [InlineData("s-1-5-21-10-20-30-1001", true)]
+    [InlineData("S-1-5-1-2-3-4-5-6-7-8-9-10-11-12-13-14-15", true)]
     [InlineData("S-1-5-21-x", false)]
     [InlineData("DOMAIN\\Test.User", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
+    [InlineData("S-1-5", false)]
+    [InlineData("S-1-5-1-2-3-4-5-6-7-8-9-10-11-12-13-14-15-16", false)]
+    [InlineData("S-1-5-21-12345678901", false)]
+    [InlineData(" S-1-5-21-10-20-30-1001", false)]
+    [InlineData("S-1-5-21-10-20-30-1001 ", false)]
+    [InlineData("S-1-5-21-10-20-30-1001\n", false)]
+    [InlineData("S-1-5-21-10-20-30-\u0661\u0660\u0660\u0661", false)]
     public void Only_a_SID_identifies_a_person(string? value, bool isSid)
     {
         Assert.Equal(isSid, AccountDirectoryRules.IsSid(value));

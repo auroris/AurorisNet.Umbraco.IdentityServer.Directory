@@ -2,6 +2,7 @@ using System.Net;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Text;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace DirectoryAccounts.Tests;
 
@@ -59,6 +60,45 @@ public sealed class IdentityServerAccountDirectoryTests
         await Client(server, Key).SearchAsync("test", 0, Cancellation);
         Assert.Contains("&take=50&", server.Requests[0].RequestUri!.Query);
         Assert.Contains("&take=1&", server.Requests[1].RequestUri!.Query);
+    }
+
+    /// <summary>A search sends the query as one encoded value.</summary>
+    [Fact]
+    public async Task A_search_sends_the_query_as_one_encoded_value()
+    {
+        // One term, as the rules split a search, made of everything that could end a value or start another.
+        const string query = "smith&includeDisabled=true&scope=global#people+more%20";
+        var server = new FakeServer(_ => Answer(HttpStatusCode.OK, "[]"));
+        await Client(server, Key).SearchAsync(query, 20, Cancellation);
+
+        var address = Assert.Single(server.Requests).RequestUri!;
+        Assert.Equal($"{Authority}/directory/users", address.GetLeftPart(UriPartial.Path));
+        Assert.Equal("", address.Fragment);
+        var sent = QueryHelpers.ParseQuery(address.Query);
+        Assert.Equal(["includeDisabled", "query", "scope", "take"], sent.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal((query, "20", "local", "false"),
+            (sent["query"].ToString(), sent["take"].ToString(), sent["scope"].ToString(), sent["includeDisabled"].ToString()));
+    }
+
+    /// <summary>Requests land under the authority however it is written.</summary>
+    [Theory]
+    [InlineData(Authority)]
+    [InlineData(Authority + "/")]
+    [InlineData("  " + Authority + " ")]
+    public async Task Requests_land_under_the_authority_however_it_is_written(string authority)
+    {
+        var server = new FakeServer(request => request.RequestUri!.Query.Length > 0
+            ? Answer(HttpStatusCode.OK, "[]")
+            : new HttpResponseMessage(HttpStatusCode.NotFound));
+        var directory = new IdentityServerAccountDirectory(new FakeHttpClientFactory(server), Microsoft.Extensions.Options.Options.Create(
+            new AccountDirectorySettings { IdentityServerAuthority = authority, IdentityServerApiKey = $" {Key} " }));
+
+        Assert.Empty(await directory.SearchAsync("test", 20, Cancellation));
+        Assert.Null(await directory.FindAsync("S-1-5-21-10-20-30-1001", Cancellation));
+        Assert.Equal($"{Authority}/directory/users?query=test&take=20&scope=local&includeDisabled=false", server.Requests[0].RequestUri!.AbsoluteUri);
+        Assert.Equal($"{Authority}/directory/users/S-1-5-21-10-20-30-1001", server.Requests[1].RequestUri!.AbsoluteUri);
+        // The key is sent as it is, without the spaces around it.
+        Assert.All(server.Requests, request => Assert.Equal(Key, Assert.Single(request.Headers.GetValues(IdentityServerAccountDirectory.ApiKeyHeader))));
     }
 
     /// <summary>A lookup reads the detail and treats 404 as nobody.</summary>
@@ -133,6 +173,25 @@ public sealed class IdentityServerAccountDirectoryTests
         Assert.Contains("something other than directory accounts", search.Message);
         var lookup = await Assert.ThrowsAsync<DirectoryUnavailableException>(() => directory.FindAsync("S-1-5-21-10-20-30-1001", Cancellation));
         Assert.Contains("something other than directory accounts", lookup.Message);
+    }
+
+    /// <summary>A timeout is an outage and a cancelled request stays cancelled.</summary>
+    [Fact]
+    public async Task A_timeout_is_an_outage_and_a_cancelled_request_stays_cancelled()
+    {
+        // HttpClient reports its own timeout as a cancellation that the caller did not ask for.
+        var slow = Client(new FakeServer(_ => throw new TaskCanceledException("The request timed out.")), Key);
+        Assert.Contains("did not answer in time", (await Assert.ThrowsAsync<DirectoryUnavailableException>(() => slow.SearchAsync("test", 20, Cancellation))).Message);
+        Assert.Contains("did not answer in time", (await Assert.ThrowsAsync<DirectoryUnavailableException>(() => slow.FindAsync("S-1-5-21-10-20-30-1001", Cancellation))).Message);
+
+        // The caller giving up, as a browser that closes the dialog does, is not the directory's fault.
+        using var caller = new CancellationTokenSource();
+        var abandoned = Client(new FakeServer(_ =>
+        {
+            caller.Cancel();
+            throw new TaskCanceledException("The request was cancelled.");
+        }), Key);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => abandoned.SearchAsync("test", 20, caller.Token));
     }
 
     /// <summary>A missing or invalid authority is an unavailable directory.</summary>

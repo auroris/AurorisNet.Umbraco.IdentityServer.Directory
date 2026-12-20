@@ -13,6 +13,7 @@ using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.Membership;
 using Umbraco.Cms.Core.Security;
 using Umbraco.Cms.Core.Services;
+using Umbraco.Cms.Core.Strings;
 using Umbraco.Extensions;
 
 namespace DirectoryAccounts.Tests;
@@ -160,7 +161,11 @@ internal sealed class TestSite(WebApplication app) : IAsyncDisposable
     }
 
     /// <summary>Creates an approved backoffice user in Editors, with a password for the login form.</summary>
-    public async Task<IUser> CreateEditorAsync(string username, string email, string name, string password)
+    public Task<IUser> CreateEditorAsync(string username, string email, string name, string password)
+        => CreateUserAsync(username, email, name, password, Constants.Security.EditorGroupKey);
+
+    /// <summary>Creates an approved backoffice user in the given groups, with a password for the login form.</summary>
+    public async Task<IUser> CreateUserAsync(string username, string email, string name, string password, params Guid[] userGroupKeys)
     {
         using var scope = Services.CreateScope();
         var created = await scope.ServiceProvider.GetRequiredService<IUserService>().CreateAsync(Constants.Security.SuperUserKey, new UserCreateModel
@@ -169,7 +174,7 @@ internal sealed class TestSite(WebApplication app) : IAsyncDisposable
             Email = email,
             Name = name,
             Kind = UserKind.Default,
-            UserGroupKeys = new HashSet<Guid> { Constants.Security.EditorGroupKey },
+            UserGroupKeys = userGroupKeys.ToHashSet(),
         }, approveUser: true);
         Assert.True(created.Success, created.Status.ToString());
         var user = created.Result.CreatedUser!;
@@ -179,6 +184,17 @@ internal sealed class TestSite(WebApplication app) : IAsyncDisposable
         var reset = await manager.ChangePasswordWithResetAsync(identity.Id, await manager.GeneratePasswordResetTokenAsync(identity), password);
         Assert.True(reset.Succeeded, string.Join("; ", reset.Errors.Select(error => error.Description)));
         return user;
+    }
+
+    /// <summary>Creates a user group whose only access is to the given backoffice sections.</summary>
+    public async Task<IUserGroup> CreateUserGroupAsync(string alias, string name, params string[] sections)
+    {
+        using var scope = Services.CreateScope();
+        var group = new UserGroup(scope.ServiceProvider.GetRequiredService<IShortStringHelper>()) { Alias = alias, Name = name, Icon = "icon-users" };
+        foreach (var section in sections) group.AddAllowedSection(section);
+        var created = await scope.ServiceProvider.GetRequiredService<IUserGroupService>().CreateAsync(group, Constants.Security.SuperUserKey);
+        Assert.True(created.Success, created.Status.ToString());
+        return created.Result;
     }
 
     /// <summary>The account's external logins as (provider, provider key) pairs, in a stable order.</summary>

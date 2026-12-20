@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Umbraco.Cms.Core.Models.Membership;
+using Umbraco.Cms.Core.Services;
 
 namespace DirectoryAccounts.Tests;
 
@@ -100,4 +101,21 @@ internal sealed class TestSignInLinkPolicy : ISignInLinkPolicy
         => kind == DirectoryAccountKind.User ? [PreviousProvider] : [];
 
     public bool FirstSignInLinksByName => true;
+}
+
+/// <summary>
+/// A host's member provisioner: the website member of a backoffice user is the member with the
+/// user's username, created when there is none. It keeps what it was asked for and what it answered.
+/// </summary>
+internal sealed class TestMemberProvisioner(IMemberService members) : IBackOfficeMemberProvisioner
+{
+    public ConcurrentQueue<(string Username, string Email, string? Name, Guid MemberKey)> Provisioned { get; } = new();
+
+    public Task<Guid> EnsureAsync(string username, string email, string? name)
+    {
+        var member = members.GetByUsername(username)
+            ?? members.CreateMemberWithIdentity(username, email, name ?? username, AccountDirectorySettings.DefaultMemberTypeAlias, isApproved: true);
+        Provisioned.Enqueue((username, email, name, member.Key));
+        return Task.FromResult(member.Key);
+    }
 }

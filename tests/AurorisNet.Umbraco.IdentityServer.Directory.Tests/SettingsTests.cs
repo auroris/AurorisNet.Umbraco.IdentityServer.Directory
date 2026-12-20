@@ -214,6 +214,14 @@ public sealed class SettingsTests
     [InlineData("S-1-5-21-10-20-30-1001\n", false)]
     [InlineData("S-1-5-21-10-20-30-\u0661\u0660\u0660\u0661", false)]
     [InlineData("\u017F-1-5-21-10-20-30-1001", false)]
+    // A sub-authority has 32 bits and the authority 48: one more is not a SID, however few digits it has.
+    [InlineData("S-1-5-21-4294967295", true)]
+    [InlineData("S-1-5-21-4294967296", false)]
+    [InlineData("S-1-5-21-10-20-30-9999999999", false)]
+    [InlineData("S-1-5-4294967296-20-30-1001", false)]
+    [InlineData("S-1-281474976710655-1", true)]
+    [InlineData("S-1-281474976710656-1", false)]
+    [InlineData("S-1-999999999999999-1", false)]
     public void Only_a_SID_identifies_a_person(string? value, bool isSid)
     {
         Assert.Equal(isSid, AccountDirectoryRules.IsSid(value));

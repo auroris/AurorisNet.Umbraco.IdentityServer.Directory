@@ -93,6 +93,7 @@ public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
     internal const string OwnSid = "S-1-5-21-10-20-30-1010";
     internal const string RetiredMemberSid = "S-1-5-21-10-20-30-1011";
     internal const string NobodyYetSid = "S-1-5-21-10-20-30-1012";
+    internal const string OverflowingSid = "S-1-5-21-10-20-30-4294967296";
     internal const string MailboxEmail = "shared.mailbox@example.invalid";
     private const string Api = "/umbraco/management/api/v1/directory";
 
@@ -358,6 +359,12 @@ public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
             new { sid = "TEST\\Test.User", userGroupKeys = new[] { Constants.Security.EditorGroupKey } }), HttpStatusCode.BadRequest)).Title);
         Assert.Equal("No person chosen", (await ProblemAsync(await PostAsync(administrator, "members",
             new { sid = "S-1-5-21-x", memberGroupNames = Array.Empty<string>() }), HttpStatusCode.BadRequest)).Title);
+        // A sub-authority one past 32 bits has the shape of a SID and is none, so the directory is never asked for it.
+        Assert.Equal("No person chosen", (await ProblemAsync(await PostAsync(administrator, "users",
+            new { sid = OverflowingSid, userGroupKeys = new[] { Constants.Security.EditorGroupKey } }), HttpStatusCode.BadRequest)).Title);
+        Assert.Equal("No person chosen", (await ProblemAsync(await PostAsync(administrator, "members",
+            new { sid = OverflowingSid, memberGroupNames = Array.Empty<string>() }), HttpStatusCode.BadRequest)).Title);
+        Assert.DoesNotContain(OverflowingSid, fixture.Lookup.Lookups);
         Assert.Equal("Choose a user group", (await ProblemAsync(await PostAsync(administrator, "users",
             new { sid = UserSid, userGroupKeys = Array.Empty<Guid>() }), HttpStatusCode.BadRequest)).Title);
         Assert.Equal("Not in the directory", (await ProblemAsync(await PostAsync(administrator, "users",

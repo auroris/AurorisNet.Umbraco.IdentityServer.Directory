@@ -30,6 +30,9 @@ internal sealed class FakeDirectoryLookup : IDirectoryLookup
 
     public ConcurrentQueue<(string? Query, int? Take, DirectoryScope Scope, bool IncludeDisabled)> Searches { get; } = new();
 
+    /// <summary>Every person looked up, as the caller identified them.</summary>
+    public ConcurrentQueue<string> Lookups { get; } = new();
+
     public static DirectoryUserDetail Person(string sid, string userName, string displayName, string? email = null, bool enabled = true, params string[] groups)
         => new(new DirectoryUser
         {
@@ -65,6 +68,7 @@ internal sealed class FakeDirectoryLookup : IDirectoryLookup
 
     public Task<DirectoryUserDetail?> FindUserAsync(string id, CancellationToken cancellationToken = default, IReadOnlyList<string>? additionalAttributes = null)
     {
+        Lookups.Enqueue(id);
         if (id == OutageSid) throw new DirectoryUnavailableException(OutageMessage);
         return Task.FromResult(People.FirstOrDefault(person => string.Equals(person.Sid, id, StringComparison.OrdinalIgnoreCase)));
     }

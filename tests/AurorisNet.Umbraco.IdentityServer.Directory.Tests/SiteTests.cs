@@ -48,6 +48,7 @@ public sealed class SiteFixture : IAsyncLifetime
             FakeDirectoryLookup.Person(SiteTests.MailboxSid, "Shared.Mailbox", "Shared Mailbox", SiteTests.MailboxEmail),
             FakeDirectoryLookup.Person(SiteTests.OwnSid, "Own.Account", "Own Account"),
             FakeDirectoryLookup.Person(SiteTests.RetiredMemberSid, "Retired.Member", "Retired Member"),
+            FakeDirectoryLookup.Person(SiteTests.NobodyYetSid, "Nobody.Yet", "Nobody Yet"),
             FakeDirectoryLookup.Person(FakeDirectoryLookup.OutageSid, "Outage.Person", "Outage Person"),
         ]);
         site = await TestSite.StartAsync(root, new Dictionary<string, string?>
@@ -91,6 +92,7 @@ public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
     internal const string MailboxSid = "S-1-5-21-10-20-30-1009";
     internal const string OwnSid = "S-1-5-21-10-20-30-1010";
     internal const string RetiredMemberSid = "S-1-5-21-10-20-30-1011";
+    internal const string NobodyYetSid = "S-1-5-21-10-20-30-1012";
     internal const string MailboxEmail = "shared.mailbox@example.invalid";
     private const string Api = "/umbraco/management/api/v1/directory";
 
@@ -364,6 +366,13 @@ public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
             new { sid = DisabledSid, userGroupKeys = new[] { Constants.Security.EditorGroupKey } }), HttpStatusCode.BadRequest)).Title);
         // Disabled people are never offered.
         Assert.Empty((await SearchAsync(administrator, "users", "gone person")).Results);
+
+        // A group deleted while the dialog was open is Umbraco's refusal, in the dialog's words, and creates nothing.
+        var unknownGroup = await ProblemAsync(await PostAsync(administrator, "users",
+            new { sid = NobodyYetSid, userGroupKeys = new[] { Constants.Security.EditorGroupKey, new Guid("6d0f3a52-9c1e-4b7d-8a25-3e4f5c6b7d81") } }), HttpStatusCode.BadRequest);
+        Assert.Equal("Unknown user group", unknownGroup.Title);
+        Assert.Null(Site.Services.GetRequiredService<IUserService>().GetByUsername("nobody.yet"));
+        Assert.Empty(Site.Services.GetRequiredService<IExternalLoginWithKeyService>().Find(SiteFixture.UserProvider, NobodyYetSid));
     }
 
     /// <summary>Directory refusals answer 400 and outages 503.</summary>

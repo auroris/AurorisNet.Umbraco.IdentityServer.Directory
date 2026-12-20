@@ -42,6 +42,14 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # The dialog's own tests need no install and no browser: Node's test runner loads the script as it ships.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+
+      - name: Test the dialog
+        run: node --test tests/ui/directory-modal.test.mjs
+
       - name: Test
         run: dotnet test --project tests/AurorisNet.Umbraco.IdentityServer.Directory.Tests -c Release
 

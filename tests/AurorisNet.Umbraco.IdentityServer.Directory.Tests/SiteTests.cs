@@ -98,13 +98,27 @@ public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
     {
         using var client = Site.CreateClient();
         using var manifest = await client.GetAsync("/App_Plugins/DirectoryAccounts/umbraco-package.json", Cancellation);
-        Assert.Equal(HttpStatusCode.OK, manifest.StatusCode);
-        using var modal = await client.GetAsync("/App_Plugins/DirectoryAccounts/add-from-directory-modal.js", Cancellation);
-        Assert.Equal(HttpStatusCode.OK, modal.StatusCode);
+        var extensions = (await ReadAsync<JsonElement>(manifest, HttpStatusCode.OK)).GetProperty("extensions").EnumerateArray().ToList();
+        Assert.Equal(
+            ["DirectoryAccounts.CollectionAction.User", "DirectoryAccounts.CollectionAction.Member", "DirectoryAccounts.Modal.AddFromDirectory"],
+            extensions.Select(extension => extension.GetProperty("alias").GetString()));
+
+        // Every script an extension names is served where the manifest says it is.
+        var scripts = extensions
+            .Select(extension => extension.TryGetProperty("api", out var api) ? api : extension.GetProperty("element"))
+            .Select(script => script.GetString()!)
+            .Distinct()
+            .ToList();
+        Assert.Equal(2, scripts.Count);
+        foreach (var script in scripts)
+        {
+            using var served = await client.GetAsync(script, Cancellation);
+            Assert.True(served.StatusCode == HttpStatusCode.OK, $"{script} answered {served.StatusCode}.");
+        }
 
         var manifests = await Site.Services.GetRequiredService<IPackageManifestService>().GetAllPackageManifestsAsync();
         var package = Assert.Single(manifests, candidate => candidate.Name == "Directory Accounts");
-        Assert.Equal(3, package.Extensions.Length);
+        Assert.Equal(extensions.Count, package.Extensions.Length);
     }
 
     /// <summary>A user created from the directory carries the SID.</summary>

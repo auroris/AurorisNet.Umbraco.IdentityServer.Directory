@@ -1,5 +1,9 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
+using Umbraco.Cms.Core.Cache;
+using Umbraco.Cms.Core.Composing;
+using Umbraco.Cms.Core.DependencyInjection;
+using Umbraco.Cms.Core.Logging;
 using Umbraco.Cms.Core.Models.Membership;
 
 namespace DirectoryAccounts.Tests;
@@ -61,7 +65,8 @@ public sealed class SettingsTests
     [Fact]
     public void Both_settings_classes_bind_from_the_Directory_section()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        // Through the package's own registration, as a site gets them.
+        using var provider = Compose(new()
         {
             ["Directory:Source"] = "identityserver",
             ["Directory:UseLocalAccounts"] = "false",
@@ -73,12 +78,7 @@ public sealed class SettingsTests
             ["Directory:MemberTypeAlias"] = "employee",
             ["Directory:UserRootGlobal"] = "LDAP://OU=People,DC=example,DC=invalid",
             ["Directory:MaxTake"] = "40",
-        }).Build();
-        var services = new ServiceCollection()
-            .AddSingleton<IConfiguration>(configuration);
-        services.AddOptions<AccountDirectorySettings>().BindConfiguration(AccountDirectorySettings.SectionName);
-        services.AddOptions<DirectoryOptions>().BindConfiguration(DirectoryOptions.SectionName);
-        using var provider = services.BuildServiceProvider();
+        });
 
         var settings = provider.GetRequiredService<IOptions<AccountDirectorySettings>>().Value;
         Assert.Equal(AccountDirectorySource.IdentityServer, settings.Source);
@@ -109,9 +109,19 @@ public sealed class SettingsTests
     public void The_default_policy_recognizes_retired_directory_names()
     {
         var retirement = new RetiredDirectoryAccounts();
-        Assert.True(retirement.IsRetired(new User(new Umbraco.Cms.Core.Configuration.Models.GlobalSettings(), "Someone", "someone@example.invalid", "S-1-5-21-1-2-3-1001", "unused")));
+        Assert.True(retirement.IsRetired(Account("S-1-5-21-1-2-3-1001")));
+        Assert.True(retirement.IsRetired(Account("Retired-test.user")));
+        Assert.False(retirement.IsRetired(Account("test.user")));
+        Assert.False(retirement.IsRetired(Account("retired")));
         Assert.Contains("Users", retirement.RestoreAdvice(DirectoryAccountKind.User));
         Assert.Contains("Members", retirement.RestoreAdvice(DirectoryAccountKind.Member));
+
+        // A site that deletes accounts as Umbraco does has none retired, whatever they are called.
+        var none = new NoRetiredAccounts();
+        Assert.False(none.IsRetired(Account("S-1-5-21-1-2-3-1001")));
+        Assert.False(none.IsRetired(Account("retired-test.user")));
+        Assert.Contains("Enable that user in Users", none.RestoreAdvice(DirectoryAccountKind.User));
+        Assert.Contains("Enable that member in Members", none.RestoreAdvice(DirectoryAccountKind.Member));
 
         var signIn = new DefaultSignInLinkPolicy();
         Assert.Empty(signIn.PreviousLoginProviders(DirectoryAccountKind.User));
@@ -145,4 +155,37 @@ public sealed class SettingsTests
     }
 
     private static AccountDirectorySource Choose(AccountDirectorySettings settings) => AccountDirectorySettings.Choose(settings);
+
+    private static User Account(string username)
+        => new(new Umbraco.Cms.Core.Configuration.Models.GlobalSettings(), "Someone", "someone@example.invalid", username, "unused");
+
+    /// <summary>The services of a site that has these settings and the package, and nothing else.</summary>
+    private static ServiceProvider Compose(Dictionary<string, string?> settings)
+    {
+        var builder = new BareBuilder(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
+        builder.AddAccountDirectory();
+        return builder.Services.BuildServiceProvider();
+    }
+
+    /// <summary>What the package's registration uses of an Umbraco builder: its services and configuration.</summary>
+    private sealed class BareBuilder(IConfiguration configuration) : IUmbracoBuilder
+    {
+        public IServiceCollection Services { get; } = new ServiceCollection().AddSingleton(configuration);
+
+        public IConfiguration Config { get; } = configuration;
+
+        public TypeLoader TypeLoader => throw new NotSupportedException();
+
+        public ILoggerFactory BuilderLoggerFactory => throw new NotSupportedException();
+
+        public IProfiler Profiler => throw new NotSupportedException();
+
+        public AppCaches AppCaches => throw new NotSupportedException();
+
+        public TBuilder WithCollectionBuilder<TBuilder>()
+            where TBuilder : ICollectionBuilder
+            => throw new NotSupportedException();
+
+        public void Build() => throw new NotSupportedException();
+    }
 }

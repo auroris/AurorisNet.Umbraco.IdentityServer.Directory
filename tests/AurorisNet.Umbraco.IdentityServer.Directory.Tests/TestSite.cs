@@ -203,11 +203,12 @@ internal sealed class TestSite(WebApplication app) : IAsyncDisposable
         if (!fullRoot.StartsWith(temp, StringComparison.OrdinalIgnoreCase)
             || !Path.GetFileName(fullRoot).StartsWith("directory-accounts-test-", StringComparison.Ordinal))
             throw new InvalidOperationException($"Unexpected test directory: {fullRoot}");
-        // SQLite can hold the file briefly after the site stops.
+        // SQLite can hold the file briefly after the site stops, which Windows reports as either exception.
         for (var attempt = 0; ; attempt++)
         {
             try { Directory.Delete(fullRoot, recursive: true); return; }
             catch (IOException) when (attempt < 20) { Thread.Sleep(250); }
+            catch (UnauthorizedAccessException) when (attempt < 20) { Thread.Sleep(250); }
         }
     }
 

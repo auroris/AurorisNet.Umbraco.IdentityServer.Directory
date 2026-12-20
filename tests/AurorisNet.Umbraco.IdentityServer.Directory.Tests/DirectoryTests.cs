@@ -110,13 +110,29 @@ public sealed class IdentityServerAccountDirectoryTests
         var unreachable = Client(new FakeServer(_ => throw new HttpRequestException("No such host is known.")), Key);
         Assert.Contains("No such host is known.", (await Assert.ThrowsAsync<DirectoryUnavailableException>(() => unreachable.SearchAsync("test", 20, Cancellation))).Message);
 
-        var garbled = Client(new FakeServer(_ => Answer(HttpStatusCode.OK, "<html>Sign in</html>")), Key);
-        await Assert.ThrowsAsync<DirectoryUnavailableException>(() => garbled.SearchAsync("test", 20, Cancellation));
-
         // A term that is too short never reaches the server.
         var server = new FakeServer(_ => Answer(HttpStatusCode.OK, "[]"));
         await Assert.ThrowsAsync<DirectoryQueryException>(() => Client(server, Key).SearchAsync("b", 20, Cancellation));
         Assert.Empty(server.Requests);
+    }
+
+    /// <summary>An answer that is not directory accounts is an unavailable directory.</summary>
+    [Theory]
+    [InlineData("<html>Sign in</html>", "text/html")]
+    [InlineData("<html>Sign in</html>", "application/json")]
+    [InlineData("{\"sid\":", "application/json")]
+    [InlineData("null", "application/json")]
+    [InlineData("", "application/json")]
+    [InlineData("", "text/plain")]
+    public async Task An_answer_that_is_not_directory_accounts_is_an_unavailable_directory(string body, string mediaType)
+    {
+        // A sign-in page, an error page or a cut-off answer, each with the status of a success.
+        var directory = Client(new FakeServer(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, mediaType) }), Key);
+
+        var search = await Assert.ThrowsAsync<DirectoryUnavailableException>(() => directory.SearchAsync("test", 20, Cancellation));
+        Assert.Contains("something other than directory accounts", search.Message);
+        var lookup = await Assert.ThrowsAsync<DirectoryUnavailableException>(() => directory.FindAsync("S-1-5-21-10-20-30-1001", Cancellation));
+        Assert.Contains("something other than directory accounts", lookup.Message);
     }
 
     /// <summary>A missing or invalid authority is an unavailable directory.</summary>

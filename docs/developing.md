@@ -53,7 +53,7 @@ dotnet pack src/AurorisNet.Umbraco.IdentityServer.Directory.csproj -c Release -o
 
 MSBuild properties include `UseIdentityServerSource` (default `false`) and `IdentityServerRoot` (default `../AurorisNet.IdentityServer`).
 
-Run `node --test tests/ui/directory-modal.test.mjs` with Node 24 or later to check account selection and retry behavior in both directory dialogs.
+`node --test tests/ui/directory-modal.test.mjs` checks searching, account selection, error messages and retry behavior in both directory dialogs. CI, the release workflow and the New Umbraco releases workflow run it before the site tests. To run it yourself, use Node 24 or later; it needs no install and no browser.
 
 Umbraco API touchpoints to check if a new release fails tests: `ManagementApiControllerBase`, section-access policies, `IUserService.CreateAsync`, `IMemberService.CreateMemberWithIdentity`, `IExternalLoginWithKeyService`, `IAuditService.AddAsync`, and backoffice `collectionAction`/`modal` extensions.
 

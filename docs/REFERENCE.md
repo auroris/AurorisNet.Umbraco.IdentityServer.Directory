@@ -29,9 +29,10 @@ Every source applies the same request rules:
 
 ## Active Directory
 
-The site calls `IDirectoryLookup.SearchUsersAsync` with global scope and without disabled
-accounts, so a search covers `Directory:UserRootGlobal`. A registered `IDirectoryUserFilter`
-applies to these searches.
+The site calls `IDirectoryLookup.SearchUsersAsync` with local scope and without disabled
+accounts, so a search covers `Directory:UserRoot` only. A registered `IDirectoryUserFilter`
+applies to these searches. A lookup by SID covers `Directory:UserRootGlobal`, so an account
+that has moved out of `UserRoot` still resolves.
 
 ## Identity server
 
@@ -40,7 +41,7 @@ The site sends two kinds of request to `Directory:IdentityServerAuthority`, each
 
 | Request | Expected answer |
 |---|---|
-| `GET {authority}/directory/users?query=test%20user&take=20&scope=global&includeDisabled=false` | 200 with a JSON array of people in camelCase, with the fields of `DirectoryUser`: `sid`, `guid`, `accountName`, `userName`, `displayName`, `email`, `title`, `department`, `enabled` and others. |
+| `GET {authority}/directory/users?query=test%20user&take=20&scope=local&includeDisabled=false` | 200 with a JSON array of people in camelCase, with the fields of `DirectoryUser`: `sid`, `guid`, `accountName`, `userName`, `displayName`, `email`, `title`, `department`, `enabled` and others. |
 | `GET {authority}/directory/users/S-1-5-21-...` | 200 with one person and their `groups`, or 404 when nobody has the SID. |
 
 The server filters out disabled accounts before applying the result limit. The site reads the answers as follows:

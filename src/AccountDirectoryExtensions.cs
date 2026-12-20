@@ -86,7 +86,7 @@ public static class AccountDirectoryExtensions
                     ? $"as {Environment.UserDomainName}\\{Environment.UserName}"
                     : "with the key in Directory:IdentityServerApiKey"),
             _ => $"Active Directory, queried as {Environment.UserDomainName}\\{Environment.UserName} "
-                + (string.IsNullOrWhiteSpace(lookup.UserRootGlobal) ? "across the whole domain" : $"under {lookup.UserRootGlobal}"),
+                + (string.IsNullOrWhiteSpace(lookup.UserRoot) ? "across the whole domain" : $"under {lookup.UserRoot}"),
         };
 
     private static IAccountDirectory CreateDirectory(IServiceProvider services)

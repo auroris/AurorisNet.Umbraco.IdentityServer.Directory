@@ -25,15 +25,20 @@ public interface IAccountDirectory
     const int MinTermLength = 2;
 
     /// <summary>
-    /// Searches the whole directory for enabled accounts matching every term of the query, sorted
-    /// by display name. Disabled accounts are left out: nobody can sign in with them.
+    /// Searches the site's people for enabled accounts matching every term of the query, sorted
+    /// by display name. Disabled accounts are left out: nobody can sign in with them. In Active
+    /// Directory the site's people are those under <c>Directory:UserRoot</c>.
     /// </summary>
     /// <param name="query">Search terms separated by spaces or commas, each at least <see cref="MinTermLength"/> characters.</param>
     /// <param name="take">How many people to return, between 1 and <see cref="MaxTake"/>.</param>
     /// <param name="cancellationToken">Cancels the request before it reaches the directory.</param>
     Task<IReadOnlyList<DirectoryUser>> SearchAsync(string query, int take, CancellationToken cancellationToken = default);
 
-    /// <summary>Looks up one account by its SID, enabled or not, with the groups it belongs to directly.</summary>
+    /// <summary>
+    /// Looks up one account by its SID, enabled or not, with the groups it belongs to directly. In
+    /// Active Directory this covers <c>Directory:UserRootGlobal</c>, so an account that has moved
+    /// out of <c>Directory:UserRoot</c> still resolves.
+    /// </summary>
     /// <param name="sid">The account's security identifier, <c>S-1-5-21-...</c>.</param>
     /// <param name="cancellationToken">Cancels the request before it reaches the directory.</param>
     /// <returns>The account, or null when the directory has none with this SID.</returns>

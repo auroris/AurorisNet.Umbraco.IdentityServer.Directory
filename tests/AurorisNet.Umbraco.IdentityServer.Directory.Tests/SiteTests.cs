@@ -113,13 +113,13 @@ public sealed class SiteTests(SiteFixture fixture) : IClassFixture<SiteFixture>
     {
         using var administrator = await Site.SignInAsAdministratorAsync();
 
-        // The search asks the whole directory for enabled people and finds the person, who has no user yet.
+        // The search asks the local scope for enabled people and finds the person, who has no user yet.
         var before = await SearchAsync(administrator, "users", "test user");
         var person = Assert.Single(before.Results);
         Assert.Equal((UserSid, "TEST\\Test.User", "Test User", "test.user@example.invalid", "Test Team", "Test Role", true),
             (person.Sid, person.AccountName, person.DisplayName, person.Email, person.Department, person.Title, person.Enabled));
         Assert.Empty(before.Existing);
-        Assert.Contains(fixture.Lookup.Searches, search => search is { Query: "test user", Take: 20, Scope: DirectoryScope.Global, IncludeDisabled: false });
+        Assert.Contains(fixture.Lookup.Searches, search => search is { Query: "test user", Take: 20, Scope: DirectoryScope.Local, IncludeDisabled: false });
 
         // Created with the username in lower case, the directory's name and email, in the chosen group,
         // and linked under the configured provider before anyone signs in.

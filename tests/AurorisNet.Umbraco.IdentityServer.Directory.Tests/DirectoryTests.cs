@@ -27,9 +27,9 @@ public sealed class IdentityServerAccountDirectoryTests
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
-    /// <summary>A search asks the whole directory with the key and keeps enabled people.</summary>
+    /// <summary>A search asks the local scope with the key and keeps enabled people.</summary>
     [Fact]
-    public async Task A_search_asks_the_whole_directory_with_the_key_and_keeps_enabled_people()
+    public async Task A_search_asks_the_local_scope_with_the_key_and_keeps_enabled_people()
     {
         var server = new FakeServer(_ => Answer(HttpStatusCode.OK, People));
         var people = await Client(server, Key).SearchAsync("test user", 20, Cancellation);
@@ -46,7 +46,7 @@ public sealed class IdentityServerAccountDirectoryTests
         Assert.Null(person.Attributes);
         var request = Assert.Single(server.Requests);
         Assert.Equal(HttpMethod.Get, request.Method);
-        Assert.Equal($"{Authority}/directory/users?query=test%20user&take=20&scope=global&includeDisabled=false", request.RequestUri!.AbsoluteUri);
+        Assert.Equal($"{Authority}/directory/users?query=test%20user&take=20&scope=local&includeDisabled=false", request.RequestUri!.AbsoluteUri);
         Assert.Equal(Key, Assert.Single(request.Headers.GetValues(IdentityServerAccountDirectory.ApiKeyHeader)));
     }
 
@@ -179,9 +179,9 @@ public sealed class ActiveDirectoryAccountDirectoryTests
 {
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
-    /// <summary>A search asks the global scope for enabled people only.</summary>
+    /// <summary>A search asks the local scope for enabled people only.</summary>
     [Fact]
-    public async Task A_search_asks_the_global_scope_for_enabled_people_only()
+    public async Task A_search_asks_the_local_scope_for_enabled_people_only()
     {
         var lookup = new FakeDirectoryLookup();
         lookup.People.Add(FakeDirectoryLookup.Person("S-1-5-21-10-20-30-1001", "Test.User", "Test User"));
@@ -189,7 +189,19 @@ public sealed class ActiveDirectoryAccountDirectoryTests
         var directory = new ActiveDirectoryAccountDirectory(lookup);
 
         Assert.Equal(["Test User"], (await directory.SearchAsync("test", 200, Cancellation)).Select(person => person.DisplayName));
-        Assert.Equal(("test", 50, DirectoryScope.Global, false), Assert.Single(lookup.Searches));
+        Assert.Equal(("test", 50, DirectoryScope.Local, false), Assert.Single(lookup.Searches));
+    }
+
+    /// <summary>A search with a short term is refused before the lookup, which checks the terms of global searches only.</summary>
+    [Fact]
+    public async Task A_search_with_a_short_term_is_refused_before_the_lookup()
+    {
+        var lookup = new FakeDirectoryLookup();
+        var directory = new ActiveDirectoryAccountDirectory(lookup);
+
+        Assert.Contains("at least 2 characters", (await Assert.ThrowsAsync<DirectoryQueryException>(() => directory.SearchAsync("test u", 20, Cancellation))).Message);
+        await Assert.ThrowsAsync<DirectoryQueryException>(() => directory.SearchAsync("", 20, Cancellation));
+        Assert.Empty(lookup.Searches);
     }
 
     /// <summary>A lookup takes a SID only.</summary>

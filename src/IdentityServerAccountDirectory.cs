@@ -52,7 +52,7 @@ public sealed class IdentityServerAccountDirectory(IHttpClientFactory httpClient
         AccountDirectoryRules.SearchTerms(query);
         var path = "directory/users?query=" + Uri.EscapeDataString(query)
             + "&take=" + Math.Clamp(take, 1, IAccountDirectory.MaxTake)
-            + "&scope=global&includeDisabled=false";
+            + "&scope=local&includeDisabled=false";
         var people = await GetAsync<List<DirectoryUser>>(path, notFoundIsEmpty: false, cancellationToken);
         return people?.Where(person => person.Enabled).ToList() ?? [];
     }

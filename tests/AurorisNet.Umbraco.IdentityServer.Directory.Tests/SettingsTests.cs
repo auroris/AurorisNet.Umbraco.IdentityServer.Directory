@@ -99,7 +99,7 @@ public sealed class SettingsTests
         Assert.Contains("Directory:IdentityServerApiKey", described);
         Assert.DoesNotContain("secret-test-key", described);
         Assert.Contains("under LDAP://DC=example,DC=invalid", AccountDirectoryExtensions.Describe(
-            AccountDirectorySource.ActiveDirectory, new AccountDirectorySettings(), new DirectoryOptions { UserRootGlobal = "LDAP://DC=example,DC=invalid" }));
+            AccountDirectorySource.ActiveDirectory, new AccountDirectorySettings(), new DirectoryOptions { UserRoot = "LDAP://DC=example,DC=invalid", UserRootGlobal = "LDAP://DC=global,DC=invalid" }));
         Assert.Contains("Directory:UseLocalAccounts", AccountDirectoryExtensions.Describe(
             AccountDirectorySource.LocalAccounts, new AccountDirectorySettings { UseLocalAccounts = true }, new DirectoryOptions()));
     }

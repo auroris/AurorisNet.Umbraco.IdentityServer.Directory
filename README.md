@@ -41,7 +41,8 @@ Omit `IdentityServerAuthority` and `IdentityServerApiKey` on a domain-joined Win
 | `BackOfficeLoginProvider` | `Umbraco.IdentityServer` | External login provider scheme stored with new users' SIDs. |
 | `MemberLoginProvider` | `UmbracoMembers.IdentityServer` | External login provider scheme stored with new members' SIDs. |
 | `MemberTypeAlias` | `Member` | Default member type alias. |
-| `UserRootGlobal` | empty | Optional LDAP search root (e.g. `LDAP://OU=People,DC=EXAMPLE,DC=COM`). |
+| `UserRoot` | empty | LDAP root the dialog searches (e.g. `LDAP://OU=People,DC=EXAMPLE,DC=COM`). Empty searches the whole domain. |
+| `UserRootGlobal` | empty | LDAP root of lookups by SID, so an account that has moved out of `UserRoot` still resolves. Empty searches the whole domain. |
 
 Additional lookup settings (`DefaultTake`, `MaxTake`, etc.) are documented in [`AurorisNet.IdentityServer.Directory`](https://github.com/auroris/AurorisNet.IdentityServer/blob/main/IdentityServer.Directory/README.md).
 

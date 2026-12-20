@@ -64,6 +64,10 @@ internal sealed class TestSite(WebApplication app) : IAsyncDisposable
             ["Umbraco:CMS:Global:UseHttps"] = "false",
             ["Umbraco:CMS:Global:VersionCheckPeriod"] = "0",
             ["Umbraco:CMS:WebRouting:ApplicationUrlDetection"] = "FirstRequest",
+            // Keep background jobs from writing to SQLite while the tests do.
+            ["Umbraco:CMS:DistributedJobs:Delay"] = "01:00:00",
+            ["Umbraco:CMS:Global:DatabaseServerMessenger:TimeBetweenSyncOperations"] = "01:00:00",
+            ["Umbraco:CMS:Global:DatabaseServerRegistrar:WaitTimeBetweenCalls"] = "01:00:00",
             ["Umbraco:CMS:TypeFinder:AdditionalAssemblyExclusionEntries:0"] = "xunit.",
             ["Umbraco:CMS:Unattended:InstallUnattended"] = "true",
             ["Umbraco:CMS:Unattended:UpgradeUnattended"] = "true",

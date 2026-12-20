@@ -33,7 +33,10 @@ public static partial class AccountDirectoryRules
         return terms;
     }
 
-    /// <summary>The same pattern the people lookup accepts as a SID.</summary>
-    [GeneratedRegex(@"^S-1-\d{1,15}(-\d{1,10}){1,15}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// The pattern the people lookup accepts as a SID, held to ASCII digits and to the whole value:
+    /// <c>\d</c> also matches the digits of other scripts, and <c>$</c> also matches before a final line feed.
+    /// </summary>
+    [GeneratedRegex(@"^S-1-[0-9]{1,15}(-[0-9]{1,10}){1,15}\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SidPattern();
 }

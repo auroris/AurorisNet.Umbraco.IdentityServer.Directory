@@ -335,20 +335,21 @@ public sealed class LocalAccountDirectoryTests
         var directory = new LocalAccountDirectory();
         Assert.Null(await directory.FindAsync("S-1-5-21-1-2-3-4242", Cancellation));
         await Assert.ThrowsAsync<DirectoryQueryException>(() => directory.FindAsync(Environment.UserName, Cancellation));
+        // Windows reads a sub-authority one past 32 bits without complaint, as some other SID, so the rule is what refuses it.
+        await Assert.ThrowsAsync<DirectoryQueryException>(() => directory.FindAsync("S-1-5-21-1-2-3-4294967296", Cancellation));
         await Assert.ThrowsAsync<DirectoryQueryException>(() => directory.SearchAsync("a", 20, Cancellation));
         Assert.True((await directory.SearchAsync(Environment.UserName, 1, Cancellation)).Count <= 1);
     }
 
     /// <summary>
     /// A value Windows does not read as a SID is nobody's. The shared rule refuses such a value
-    /// first, so this asks the account store itself, and first shows that Windows does refuse it.
+    /// first, so this asks the account store itself, after showing that Windows does refuse it.
     /// </summary>
-    [Theory]
-    [InlineData("S-1-5-21-4294967296")]
-    [InlineData("S-1-5-21-x")]
-    public void A_value_Windows_does_not_read_as_a_SID_is_nobodys(string value)
+    [Fact]
+    public void A_value_Windows_does_not_read_as_a_SID_is_nobodys()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Local accounts are read through the WinNT provider, on Windows.");
+        const string value = "S-1-5-21-x";
         Assert.Throws<ArgumentException>(() => new SecurityIdentifier(value));
 
         Assert.Null(LocalAccountDirectory.Find(value));

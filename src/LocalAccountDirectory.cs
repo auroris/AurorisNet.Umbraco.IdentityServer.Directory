@@ -60,23 +60,37 @@ public sealed class LocalAccountDirectory : IAccountDirectory
     {
         AccountDirectoryRules.EnsureSid(sid);
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(Run<DirectoryUserDetail?>(() =>
+        return Task.FromResult(Run(() => Find(sid)));
+    }
+
+    /// <summary>
+    /// The local account with this SID. A value Windows does not read as a SID belongs to no account,
+    /// so the answer is the one for a SID nobody has, not a failed request.
+    /// </summary>
+    internal static DirectoryUserDetail? Find(string sid)
+    {
+        string identifier;
+        try
         {
-            var identifier = new SecurityIdentifier(sid).Value;
-            using var computer = new DirectoryEntry($"WinNT://{Environment.MachineName},computer");
-            var users = computer.Children;
-            users.SchemaFilter.Add("user");
-            // Compare local SIDs directly, without translating an unknown SID against a domain.
-            foreach (DirectoryEntry entry in users)
-            {
-                using (entry)
-                {
-                    if (ToDirectoryUser(entry) is { } user && user.Sid == identifier)
-                        return new DirectoryUserDetail(user, GroupNames(entry));
-                }
-            }
+            identifier = new SecurityIdentifier(sid).Value;
+        }
+        catch (ArgumentException)
+        {
             return null;
-        }));
+        }
+        using var computer = new DirectoryEntry($"WinNT://{Environment.MachineName},computer");
+        var users = computer.Children;
+        users.SchemaFilter.Add("user");
+        // Compare local SIDs directly, without translating an unknown SID against a domain.
+        foreach (DirectoryEntry entry in users)
+        {
+            using (entry)
+            {
+                if (ToDirectoryUser(entry) is { } user && user.Sid == identifier)
+                    return new DirectoryUserDetail(user, GroupNames(entry));
+            }
+        }
+        return null;
     }
 
     private static DirectoryUser? ToDirectoryUser(DirectoryEntry user)

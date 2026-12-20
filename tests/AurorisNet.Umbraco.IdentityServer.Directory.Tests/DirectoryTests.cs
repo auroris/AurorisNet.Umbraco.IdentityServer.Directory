@@ -338,4 +338,19 @@ public sealed class LocalAccountDirectoryTests
         await Assert.ThrowsAsync<DirectoryQueryException>(() => directory.SearchAsync("a", 20, Cancellation));
         Assert.True((await directory.SearchAsync(Environment.UserName, 1, Cancellation)).Count <= 1);
     }
+
+    /// <summary>
+    /// A value Windows does not read as a SID is nobody's. The shared rule refuses such a value
+    /// first, so this asks the account store itself, and first shows that Windows does refuse it.
+    /// </summary>
+    [Theory]
+    [InlineData("S-1-5-21-4294967296")]
+    [InlineData("S-1-5-21-x")]
+    public void A_value_Windows_does_not_read_as_a_SID_is_nobodys(string value)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Local accounts are read through the WinNT provider, on Windows.");
+        Assert.Throws<ArgumentException>(() => new SecurityIdentifier(value));
+
+        Assert.Null(LocalAccountDirectory.Find(value));
+    }
 }

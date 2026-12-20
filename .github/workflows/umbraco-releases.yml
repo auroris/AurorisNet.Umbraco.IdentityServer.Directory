@@ -35,7 +35,11 @@ jobs:
     with:
       runs-on: windows-latest
       # The tests boot a real Umbraco site with SQLite and a fake people lookup, so nothing outside the runner is needed.
-      # They build against the published IdentityServer package, as a release does.
-      test-command: dotnet test --project tests/AurorisNet.Umbraco.IdentityServer.Directory.Tests -c Release "-p:UmbracoVersion=$env:UMBRACO_RELEASE" -p:UseIdentityServerSource=false
+      # They build against the published IdentityServer package, as a release does. The dialog's own tests run first, on
+      # the Node the runner has: the shared workflow sets up .NET only, and they need no install.
+      test-command: >-
+        node --test tests/ui/directory-modal.test.mjs;
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE };
+        dotnet test --project tests/AurorisNet.Umbraco.IdentityServer.Directory.Tests -c Release "-p:UmbracoVersion=$env:UMBRACO_RELEASE" -p:UseIdentityServerSource=false
       releases: ${{ inputs.releases || '' }}
       dry-run: ${{ inputs.dry-run || false }}

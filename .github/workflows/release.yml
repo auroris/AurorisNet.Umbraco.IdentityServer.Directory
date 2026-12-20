@@ -83,6 +83,15 @@ jobs:
           bump: ${{ inputs.bump }}
           dry-run: ${{ inputs.dry-run }}
 
+      # The dialog's own tests need no install and no browser: Node's test runner loads the script as it ships.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+
+      - name: Test the dialog
+        if: ${{ inputs.test }}
+        run: node --test tests/ui/directory-modal.test.mjs
+
       # The tests boot a real Umbraco site with SQLite, on the newest supported release. Other releases are tested on a
       # developer's machine, as the README's Developing section describes.
       - name: Test
